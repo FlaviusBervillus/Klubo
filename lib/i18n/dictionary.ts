@@ -68,6 +68,12 @@ export interface Dictionary {
     setupTitle: string
     setupDescription: string
     setupSubmit: string
+    createAccountTitle: string
+    createAccountDescription: string
+    createAccountRoleLabel: string
+    createAccountSubmit: string
+    createAccountLink: string
+    backToLogin: string
   }
   dashboard: {
     title: string
@@ -149,6 +155,8 @@ export interface Dictionary {
     descriptionLabel: string
     descriptionPlaceholder: string
     amountLabel: string
+    quantityLabel: string
+    unitPriceLabel: string
     linkedMemberOptionalLabel: string
     memberPlaceholder: string
     linkedMemberHint: string
@@ -449,6 +457,7 @@ export interface Dictionary {
     nasSyncSubtitle: string
     nasSyncUrlLabel: string
     nasSyncApiKeyLabel: string
+    nasSyncApiKeyHint: string
     nasSyncSave: string
     nasSyncSaved: string
     nasSyncNotConfigured: string
@@ -472,6 +481,20 @@ export interface Dictionary {
     nasSyncKeepRemote: string
     nasSyncResolved: string
     nasSyncNoConflicts: string
+    nasSyncDevicesButton: string
+    nasSyncDevicesTitle: string
+    nasSyncDevicesDescription: string
+    nasSyncDeviceThisOne: string
+    nasSyncDeviceCreatedAt: string
+    nasSyncDeviceLastSeen: string
+    nasSyncDeviceNeverSynced: string
+    nasSyncDeviceRevoked: string
+    nasSyncDeviceRevoke: string
+    nasSyncDeviceRevokeConfirmTitle: string
+    nasSyncDeviceRevokeConfirmDescription: string
+    nasSyncDeviceRevokeDone: string
+    nasSyncNoDevices: string
+    nasSyncDevicesLoadError: string
   }
   clients: {
     title: string
@@ -673,6 +696,9 @@ export interface Dictionary {
     addPayerTitle: string
     editPayerTitle: string
     addPayerDescription: string
+    isOrganizationLabel: string
+    organizationNameLabel: string
+    organizationBadge: string
     searchPlaceholder: string
     colLinkedAdherents: string
     totalPayers: string

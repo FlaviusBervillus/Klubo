@@ -16,7 +16,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import {
   InputGroup,
   InputGroupAddon,
@@ -129,15 +128,7 @@ export function ClientsTable() {
     { value: "unpaid", label: t.clients.unpaid },
   ]
 
-  /** Méthodes proposées en saisie libre : les méthodes de base + toutes celles déjà saisies à la
-   * main par le trésorier sur un autre adhérent, pour ne jamais avoir à les retaper. */
-  const methodSuggestions = useMemo(() => {
-    const set = new Set<string>(ALL_PAYMENT_METHODS)
-    for (const c of clients) {
-      if (c.method) set.add(c.method)
-    }
-    return Array.from(set)
-  }, [clients])
+  const methodItems = ALL_PAYMENT_METHODS.map((m) => ({ value: m, label: t.methods[m] }))
 
   const filtered = useMemo(() => {
     return clients.filter((c) => {
@@ -246,11 +237,6 @@ export function ClientsTable() {
 
   return (
     <div className="flex flex-col gap-4">
-      <datalist id="payment-method-suggestions">
-        {methodSuggestions.map((m) => (
-          <option key={m} value={m} label={t.methods[m as PaymentMethod] ?? m} />
-        ))}
-      </datalist>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <InputGroup className="lg:max-w-xs">
           <InputGroupAddon>
@@ -365,18 +351,26 @@ export function ClientsTable() {
                     {c.status === UNCATEGORIZED_COURSE || !c.paid ? (
                       <span className="text-muted-foreground">—</span>
                     ) : !canEditPaymentCols ? (
-                      <span className="text-sm font-medium">{c.method}</span>
+                      <span className="text-sm font-medium">{t.methods[c.method] ?? c.method}</span>
                     ) : (
-                      <Input
-                        key={`${c.id}-${c.method}`}
-                        defaultValue={c.method}
-                        list="payment-method-suggestions"
-                        className="h-7 w-28 text-sm"
-                        onBlur={(e) => {
-                          const value = e.target.value.trim()
-                          if (value && value !== c.method) setMethod(c.id, value)
-                        }}
-                      />
+                      <Select
+                        items={methodItems}
+                        value={c.method}
+                        onValueChange={(v) => v && setMethod(c.id, v as PaymentMethod)}
+                      >
+                        <SelectTrigger size="sm" className="w-auto min-w-28">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {methodItems.map((m) => (
+                              <SelectItem key={m.value} value={m.value}>
+                                {m.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
                     )}
                   </TableCell>
                   <TableCell>

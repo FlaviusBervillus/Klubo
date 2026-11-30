@@ -57,6 +57,7 @@ export interface DbPayer {
   address: string
   postal_code: string
   city: string
+  is_organization: number
 }
 
 export interface ImportPlanItem {
@@ -189,6 +190,8 @@ export interface DbTransaction {
   linked_client_id: string | null
   linked_payer_id: string | null
   invoice_number: string | null
+  quantity: number | null
+  unit_price: number | null
 }
 
 export interface DbBankTransaction {
@@ -338,6 +341,8 @@ declare global {
               date: string
               method: string
               invoiceNumber: string | null
+              quantity: number | null
+              unitPrice: number | null
             }
             client: DbPayer | null
             stripeInvoicePdfUrl: string | null
@@ -429,10 +434,23 @@ declare global {
         ) => Promise<{ ok: true; pendingConflicts: number } | { ok: false; error: string }>
         getConfig: () => Promise<{ serverUrl: string; apiKey: string }>
         setConfig: (config: { serverUrl?: string; apiKey?: string }) => Promise<void>
+        getDeviceId: () => Promise<string>
+        getDevices: () => Promise<
+          { ok: true; devices: NasSyncDevice[] } | { ok: false; error: string }
+        >
+        revokeDevice: (deviceId: string) => Promise<{ ok: true } | { ok: false; error: string }>
         onStatusChange: (listener: (status: NasSyncStatus) => void) => () => void
       }
     }
   }
+}
+
+export interface NasSyncDevice {
+  id: string
+  label: string
+  createdAt: string
+  lastSeenAt: string | null
+  revokedAt: string | null
 }
 
 export interface NasSyncStatus {

@@ -204,8 +204,8 @@ function createPayer(payer) {
   const database = getDb()
   database
     .prepare(
-      `INSERT INTO payers (id, stripe_customer_id, first_name, last_name, email, phone, address, postal_code, city)
-       VALUES (@id, @stripeCustomerId, @firstName, @lastName, @email, @phone, @address, @postalCode, @city)`,
+      `INSERT INTO payers (id, stripe_customer_id, first_name, last_name, email, phone, address, postal_code, city, is_organization)
+       VALUES (@id, @stripeCustomerId, @firstName, @lastName, @email, @phone, @address, @postalCode, @city, @isOrganization)`,
     )
     .run({
       id,
@@ -217,6 +217,7 @@ function createPayer(payer) {
       address: payer.address || "",
       postalCode: payer.postalCode || "",
       city: payer.city || "",
+      isOrganization: payer.isOrganization ? 1 : 0,
     })
   bumpAndRecord(database, "payers", "id", id)
   return id
@@ -270,10 +271,11 @@ function updatePayer(id, patch) {
     ["address", "address"],
     ["postalCode", "postal_code"],
     ["city", "city"],
+    ["isOrganization", "is_organization"],
   ]) {
     if (patch[key] !== undefined) {
       fields.push(`${column} = @${key}`)
-      params[key] = patch[key]
+      params[key] = key === "isOrganization" ? (patch[key] ? 1 : 0) : patch[key]
     }
   }
   if (fields.length === 0) return
@@ -642,11 +644,13 @@ function createTransaction(tx) {
       `INSERT INTO transactions
         (id, date, description, member, method, category, type, amount, status,
          justificatif_type, justificatif_name,
-         stripe_payment_intent_id, stripe_charge_id, stripe_fee, stripe_net, stripe_raw_json)
+         stripe_payment_intent_id, stripe_charge_id, stripe_fee, stripe_net, stripe_raw_json,
+         quantity, unit_price)
        VALUES
         (@id, @date, @description, @member, @method, @category, @type, @amount, @status,
          @justificatifType, @justificatifName,
-         @stripePaymentIntentId, @stripeChargeId, @stripeFee, @stripeNet, @stripeRawJson)`,
+         @stripePaymentIntentId, @stripeChargeId, @stripeFee, @stripeNet, @stripeRawJson,
+         @quantity, @unitPrice)`,
     )
     .run({
       member: null,
@@ -658,6 +662,8 @@ function createTransaction(tx) {
       stripeFee: null,
       stripeNet: null,
       stripeRawJson: null,
+      quantity: null,
+      unitPrice: null,
       ...tx,
     })
   bumpAndRecord(database, "transactions", "id", tx.id)

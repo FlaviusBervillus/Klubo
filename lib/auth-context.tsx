@@ -29,9 +29,16 @@ const AuthContext = createContext<{
   loaded: boolean
   available: boolean
   needsSetup: boolean
+  needsUserAccount: boolean
   login: (email: string, password: string) => Promise<boolean>
   logout: () => void
   createFirstAdmin: (input: { name: string; email: string; password: string }) => Promise<boolean>
+  createUserAccount: (input: {
+    name: string
+    email: string
+    password: string
+    role: Role
+  }) => Promise<boolean>
   updateProfile: (patch: { name: string; email: string }) => Promise<void>
   changePassword: (currentPassword: string, newPassword: string) => Promise<boolean>
   setSecurityQuestion: (question: string, answer: string) => Promise<void>
@@ -52,6 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [needsSetup, setNeedsSetup] = useState(false)
+  const [needsUserAccount, setNeedsUserAccount] = useState(false)
   const available = !!api()
 
   useEffect(() => {
@@ -65,8 +73,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const electronApi = api()
       if (electronApi) {
         try {
-          const count = await electronApi.db.countUsers()
-          setNeedsSetup(count === 0)
+          const initialCount = await electronApi.db.countUsers()
+          let count = initialCount
+          if (initialCount === 0) {
+            // Poste tout neuf, sans aucun compte local : avant de proposer d'en créer un, on tente
+            // de rejoindre le NAS du club (URL/clé intégrées au build, voir
+            // electron/nas-sync-defaults.js) pour savoir si un club existe déjà ailleurs plutôt que
+            // de recréer un administrateur en double.
+            await electronApi.nas.syncNow()
+            count = await electronApi.db.countUsers()
+          }
+          if (count === 0) {
+            // Toujours rien, même après avoir tenté le NAS : c'est un tout premier déploiement.
+            setNeedsSetup(true)
+          } else if (initialCount === 0) {
+            // Le NAS avait déjà des comptes et vient de les faire apparaître ici : ce poste doit
+            // créer SON PROPRE compte plutôt que de proposer d'en recréer un administrateur.
+            setNeedsUserAccount(true)
+          }
         } catch (err) {
           // Une erreur ici (ex. migration SQLite en échec) ne doit jamais bloquer l'app sur l'écran
           // de chargement indéfiniment : on la journalise et on laisse l'utilisateur voir l'écran de
@@ -124,6 +148,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!user) return false
     setNeedsSetup(false)
     persistSession({ id: user.id, name: user.name, email: user.email, role: user.role as Role })
+    return true
+  }
+
+  /** Utilisé quand ce poste rejoint un club dont le NAS a déjà des comptes (voir l'effet
+   * d'initialisation ci-dessus) : contrairement à `createFirstAdmin`, le rôle est choisi par la
+   * personne elle-même (jamais "admin" — voir CreateUserAccountCard) puisqu'il n'y a ici aucun
+   * administrateur déjà connecté pour le lui attribuer. */
+  async function createUserAccount({
+    name,
+    email,
+    password,
+    role,
+  }: {
+    name: string
+    email: string
+    password: string
+    role: Role
+  }) {
+    const electronApi = api()
+    if (!electronApi) return false
+    const passwordHash = await hashPassword(password)
+    await electronApi.db.createUser({ name, email, passwordHash, role })
+    const user = await electronApi.db.findUserByEmail(email)
+    if (!user) return false
+    setNeedsUserAccount(false)
+    persistSession({ id: user.id, name: user.name, email: user.email, role: user.role as Role })
+    // Pousse ce nouveau compte vers le NAS tout de suite plutôt que d'attendre le prochain cycle.
+    electronApi.nas.syncNow()
     return true
   }
 
@@ -228,9 +280,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loaded,
         available,
         needsSetup,
+        needsUserAccount,
         login,
         logout,
         createFirstAdmin,
+        createUserAccount,
         updateProfile,
         changePassword,
         setSecurityQuestion,

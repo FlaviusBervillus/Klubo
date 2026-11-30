@@ -57,6 +57,10 @@ export interface NewTransaction {
   type: TransactionType
   amount: number
   status: TransactionStatus
+  /** Repris tels quels dans l'aperçu de facturation (voir receipts:prepare) au lieu de qté 1 ×
+   * montant total — ex. 0,5 jour à 20 €, voir components/add-transaction-dialog.tsx. */
+  quantity?: number | null
+  unitPrice?: number | null
 }
 
 const TransactionsContext = createContext<{

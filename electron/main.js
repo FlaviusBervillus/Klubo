@@ -403,6 +403,8 @@ ipcMain.handle("receipts:prepare", (_e, transactionId, forcedClientId) => {
       date: tx.date,
       method: tx.method,
       invoiceNumber,
+      quantity: tx.quantity ?? null,
+      unitPrice: tx.unit_price ?? null,
     },
     client: client ?? null,
     stripeInvoicePdfUrl: tx.stripe_invoice_pdf_url || null,
@@ -757,6 +759,9 @@ ipcMain.handle("nas:getConflicts", () => nasSync.getConflicts())
 ipcMain.handle("nas:resolveConflict", (_e, id, resolution) => nasSync.resolveConflict(id, resolution))
 ipcMain.handle("nas:getConfig", () => nasSync.getConfig())
 ipcMain.handle("nas:setConfig", (_e, config) => nasSync.setConfig(config))
+ipcMain.handle("nas:getDeviceId", () => nasSync.getDeviceId())
+ipcMain.handle("nas:getDevices", () => nasSync.listDevices())
+ipcMain.handle("nas:revokeDevice", (_e, deviceId) => nasSync.revokeDevice(deviceId))
 
 // Pousse le statut (succès, échec silencieux, nouveaux conflits) à toutes les fenêtres dès qu'un
 // cycle de sync se termine, pour que la carte Paramètres se mette à jour sans avoir à sonder.

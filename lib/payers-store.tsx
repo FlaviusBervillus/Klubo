@@ -21,6 +21,7 @@ export interface Payer {
   postalCode: string
   city: string
   stripeCustomerId: string | null
+  isOrganization: boolean
 }
 
 function rowToPayer(row: DbPayer): Payer {
@@ -34,6 +35,7 @@ function rowToPayer(row: DbPayer): Payer {
     postalCode: row.postal_code,
     city: row.city,
     stripeCustomerId: row.stripe_customer_id,
+    isOrganization: !!row.is_organization,
   }
 }
 
@@ -46,6 +48,7 @@ export interface NewPayer {
   address: string
   postalCode: string
   city: string
+  isOrganization?: boolean
 }
 
 const PayersContext = createContext<{

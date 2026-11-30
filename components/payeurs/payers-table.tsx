@@ -163,8 +163,21 @@ export function PayersTable() {
               const otherSeasonsCount = linkedAllTime.length - linkedThisSeason.length
               return (
                 <TableRow key={payer.id}>
-                  <TableCell className="font-medium">{formatFirstName(payer.firstName)}</TableCell>
-                  <TableCell className="font-medium">{formatLastName(payer.lastName)}</TableCell>
+                  <TableCell className="font-medium">
+                    {payer.isOrganization ? (
+                      <span className="flex items-center gap-1.5">
+                        {payer.firstName}
+                        <Badge variant="outline" className="font-normal">
+                          {t.payers.organizationBadge}
+                        </Badge>
+                      </span>
+                    ) : (
+                      formatFirstName(payer.firstName)
+                    )}
+                  </TableCell>
+                  <TableCell className="font-medium">
+                    {payer.isOrganization ? "—" : formatLastName(payer.lastName)}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">{payer.email || "—"}</TableCell>
                   <TableCell className="text-muted-foreground">{payer.phone || "—"}</TableCell>
                   <TableCell>

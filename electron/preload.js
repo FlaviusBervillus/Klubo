@@ -132,6 +132,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
     resolveConflict: (id, resolution) => ipcRenderer.invoke("nas:resolveConflict", id, resolution),
     getConfig: () => ipcRenderer.invoke("nas:getConfig"),
     setConfig: (config) => ipcRenderer.invoke("nas:setConfig", config),
+    getDeviceId: () => ipcRenderer.invoke("nas:getDeviceId"),
+    getDevices: () => ipcRenderer.invoke("nas:getDevices"),
+    revokeDevice: (deviceId) => ipcRenderer.invoke("nas:revokeDevice", deviceId),
     onStatusChange: (listener) => {
       const handler = (_event, status) => listener(status)
       ipcRenderer.on("nas:status-changed", handler)

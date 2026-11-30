@@ -4,9 +4,10 @@ const crypto = require("crypto")
  * Schéma SQLite utilisé par l'app Electron (electron/db.js) — aucune dépendance à Electron ici (pas
  * d'`app.getPath`), uniquement à l'objet `db` (node:sqlite DatabaseSync) passé en paramètre.
  *
- * ⚠️ Ce fichier est DUPLIQUÉ à l'identique dans nas-sync-server/sync-schema.js, pour que le dossier
- * nas-sync-server/ reste transférable seul sur un NAS sans dépendre du reste du dépôt (il n'a pas de
- * require("../shared/...")). Si vous modifiez le schéma ici, reportez le même changement là-bas.
+ * ⚠️ Ce fichier est DUPLIQUÉ à l'identique dans sync-schema.js du dépôt nas-sync-server (dépôt Git
+ * séparé de celui-ci, déployé sur le NAS). Les deux doivent toujours avoir EXACTEMENT le même schéma
+ * (mêmes colonnes, dans le même ordre d'ajout) pour que la synchro reste compatible : si vous
+ * modifiez le schéma ici, reportez le même changement là-bas, et inversement.
  */
 
 /** Tables "métier" synchronisées avec le NAS — chacune reçoit sync_version/updated_at/deleted_at
@@ -355,6 +356,16 @@ function migrate(db) {
   // faute de frappe Stripe), une resynchro Stripe ne doit plus jamais l'écraser — voir
   // upsertPayerByStripeId/upsertGuestPayer.
   ensureColumn(db, "payers", "name_manually_edited", "name_manually_edited INTEGER NOT NULL DEFAULT 0")
+  // Un payeur peut être un organisme (club, association, entreprise...) plutôt qu'une personne —
+  // dans ce cas first_name porte sa raison sociale et last_name reste vide (voir
+  // components/payeurs/add-payer-dialog.tsx), pour continuer à afficher un simple "nom complet"
+  // partout (facture, recherche, etc.) sans dupliquer ce champ.
+  ensureColumn(db, "payers", "is_organization", "is_organization INTEGER NOT NULL DEFAULT 0")
+  // Quantité/prix unitaire saisis à la création d'une transaction manuelle (ex. 0,5 jour à 20 €) —
+  // conservés pour préremplir l'aperçu de facturation avec les mêmes valeurs plutôt que de repartir
+  // de qté 1 × montant total (voir receipts:prepare dans electron/main.js).
+  ensureColumn(db, "transactions", "quantity", "quantity REAL")
+  ensureColumn(db, "transactions", "unit_price", "unit_price REAL")
   // Facture réellement générée par Stripe (Stripe Invoicing) pour cette charge, quand elle existe :
   // on préfère toujours la vraie facture Stripe à celle que l'on génère nous-mêmes.
   ensureColumn(db, "transactions", "stripe_invoice_pdf_url", "stripe_invoice_pdf_url TEXT")

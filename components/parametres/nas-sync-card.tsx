@@ -13,9 +13,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
+import { NasDevicesDialog } from "@/components/parametres/nas-devices-dialog"
 import { SyncConflictDialog } from "@/components/parametres/sync-conflict-dialog"
 import { useTranslation } from "@/lib/i18n/context"
 import { formatDate } from "@/lib/mock-data"
@@ -37,6 +38,7 @@ export function NasSyncCard({ canEdit }: { canEdit: boolean }) {
   const [saving, setSaving] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [conflictsOpen, setConflictsOpen] = useState(false)
+  const [devicesOpen, setDevicesOpen] = useState(false)
 
   useEffect(() => {
     const electronApi = api()
@@ -140,6 +142,7 @@ export function NasSyncCard({ canEdit }: { canEdit: boolean }) {
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                 />
+                <FieldDescription>{t.settings.nasSyncApiKeyHint}</FieldDescription>
               </Field>
             </FieldGroup>
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -157,6 +160,15 @@ export function NasSyncCard({ canEdit }: { canEdit: boolean }) {
                 {syncing ? t.settings.nasSyncSyncing : t.settings.nasSyncNow}
               </Button>
             </div>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              onClick={() => setDevicesOpen(true)}
+              disabled={!status?.configured}
+            >
+              {t.settings.nasSyncDevicesButton}
+            </Button>
           </form>
         ) : (
           <Button
@@ -181,6 +193,8 @@ export function NasSyncCard({ canEdit }: { canEdit: boolean }) {
             .then(setStatus)
         }}
       />
+
+      {canEdit ? <NasDevicesDialog open={devicesOpen} onOpenChange={setDevicesOpen} /> : null}
     </Card>
   )
 }

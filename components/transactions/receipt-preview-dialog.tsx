@@ -143,13 +143,17 @@ export function ReceiptPreviewDialog({
       if (result.ok) {
         setHasResolvedClient(!!result.client)
         setSelectedClientId(result.client?.id ?? "")
+        // Reprend la quantité/prix unitaire saisis à la création de la transaction (voir
+        // components/add-transaction-dialog.tsx) plutôt que de repartir de qté 1 × montant total —
+        // ex. une demi-journée à 20 € ne doit pas réapparaître comme "1 × 10 €" sur la facture.
         setForm({
           firstName: result.client?.first_name ?? "",
           lastName: result.client?.last_name ?? "",
           email: result.client?.email ?? "",
           address: result.client?.address ?? "",
-          qty: "1",
-          unitPrice: String(result.tx.amount),
+          qty: result.tx.quantity != null ? String(result.tx.quantity) : "1",
+          unitPrice:
+            result.tx.unitPrice != null ? String(result.tx.unitPrice) : String(result.tx.amount),
         })
         setStripeInvoicePdfUrl(result.stripeInvoicePdfUrl ?? null)
         // Le premier aperçu attribue définitivement le numéro de facture (voir

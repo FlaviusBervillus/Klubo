@@ -41,6 +41,7 @@ const emptyForm: NewPayer = {
   address: "",
   postalCode: "",
   city: "",
+  isOrganization: false,
 }
 
 function formFromPayer(p: Payer): NewPayer {
@@ -52,6 +53,7 @@ function formFromPayer(p: Payer): NewPayer {
     address: p.address,
     postalCode: p.postalCode,
     city: p.city,
+    isOrganization: p.isOrganization,
   }
 }
 
@@ -112,12 +114,16 @@ export function AddPayerDialog({ payer }: { payer?: Payer } = {}) {
       toast.error(t.settings.electronOnlyFeature)
       return
     }
-    // Convention administrative : NOM en majuscules, Prénom avec une majuscule par segment.
-    const normalizedForm = {
-      ...form,
-      firstName: formatFirstName(form.firstName),
-      lastName: formatLastName(form.lastName),
-    }
+    // Convention administrative : NOM en majuscules, Prénom avec une majuscule par segment — ne
+    // s'applique qu'aux personnes ; la raison sociale d'un organisme (acronymes, casse voulue...)
+    // est conservée telle que saisie, dans firstName, avec lastName vide (voir payerFullName).
+    const normalizedForm = form.isOrganization
+      ? { ...form, firstName: form.firstName.trim(), lastName: "" }
+      : {
+          ...form,
+          firstName: formatFirstName(form.firstName),
+          lastName: formatLastName(form.lastName),
+        }
     if (isEdit) {
       await updatePayer(payer.id, normalizedForm)
     } else {
@@ -156,26 +162,49 @@ export function AddPayerDialog({ payer }: { payer?: Payer } = {}) {
           </DialogHeader>
 
           <FieldGroup className="py-4">
-            <div className="grid grid-cols-2 gap-4">
+            <Field orientation="horizontal">
+              <FieldLabel htmlFor="payer-is-organization">{t.payers.isOrganizationLabel}</FieldLabel>
+              <Switch
+                id="payer-is-organization"
+                checked={!!form.isOrganization}
+                onCheckedChange={(checked) =>
+                  setForm((f) => ({ ...f, isOrganization: checked, lastName: checked ? "" : f.lastName }))
+                }
+              />
+            </Field>
+
+            {form.isOrganization ? (
               <Field>
-                <FieldLabel htmlFor="payer-first-name">{t.clients.colFirstName}</FieldLabel>
+                <FieldLabel htmlFor="payer-org-name">{t.payers.organizationNameLabel}</FieldLabel>
                 <Input
-                  id="payer-first-name"
+                  id="payer-org-name"
                   required
                   value={form.firstName}
                   onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
                 />
               </Field>
-              <Field>
-                <FieldLabel htmlFor="payer-last-name">{t.clients.colLastName}</FieldLabel>
-                <Input
-                  id="payer-last-name"
-                  required
-                  value={form.lastName}
-                  onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
-                />
-              </Field>
-            </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4">
+                <Field>
+                  <FieldLabel htmlFor="payer-first-name">{t.clients.colFirstName}</FieldLabel>
+                  <Input
+                    id="payer-first-name"
+                    required
+                    value={form.firstName}
+                    onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="payer-last-name">{t.clients.colLastName}</FieldLabel>
+                  <Input
+                    id="payer-last-name"
+                    required
+                    value={form.lastName}
+                    onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
+                  />
+                </Field>
+              </div>
+            )}
 
             <Field>
               <FieldLabel htmlFor="payer-email">{t.clients.colEmail}</FieldLabel>
