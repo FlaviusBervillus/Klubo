@@ -59,3 +59,27 @@ export function findClientPayments(
 export function findLinkedChildren(payer: Payer, allClients: Client[]) {
   return allClients.filter((c) => c.payerId === payer.id && c.payerRelationship !== "self")
 }
+
+/** Nom de la personne à qui la facture d'une transaction est adressée — miroir de
+ * resolveInvoiceParties (electron/main.js) : toujours celui qui a payé. Adhérent lié déclaré enfant
+ * d'un payeur → ce payeur ; sinon payeur de la transaction (payeur lié, ou fiche payeur au nom
+ * affiché comme payeur) s'il diffère de l'adhérent ; à défaut l'adhérent, puis le nom brut. */
+export function invoiceBilledName(tx: Transaction, clients: Client[], payers: Payer[]): string {
+  const txPayer =
+    (tx.linkedPayerId ? payers.find((p) => p.id === tx.linkedPayerId) : undefined) ??
+    (tx.member
+      ? payers.find((p) => normalizeClientName(payerFullName(p)) === normalizeClientName(tx.member!))
+      : undefined)
+
+  const client = tx.linkedClientId ? clients.find((c) => c.id === tx.linkedClientId) : undefined
+  if (client) {
+    if (client.payerId && client.payerRelationship !== "self") {
+      const parent = payers.find((p) => p.id === client.payerId)
+      if (parent) return payerFullName(parent)
+    }
+    if (txPayer && txPayer.id !== client.payerId) return payerFullName(txPayer)
+    return clientFullName(client)
+  }
+  if (txPayer) return payerFullName(txPayer)
+  return tx.member || "—"
+}

@@ -342,34 +342,64 @@ function resolveClientIdentity(client) {
   return client
 }
 
-/** Personne à facturer par défaut pour une transaction : l'adhérent explicitement associé
- * (forcedClientId, ex. bouton facture de l'onglet Adhérents, ou le champ "Adhérent lié" de la
- * transaction) prime toujours. Sans adhérent associé, on retombe sur le payeur retrouvé
- * automatiquement (Stripe uniquement pour l'instant). */
-function resolveClientForInvoice(tx, forcedClientId) {
-  const clientId = forcedClientId || tx.linked_client_id
-  if (clientId) {
-    const client = db.getClientById(clientId)
-    if (client) return resolveClientIdentity(client)
-  }
-  // Un payeur explicitement lié (ex. nom saisi à la main quand Stripe n'en fournit aucun) prime sur
-  // la détection automatique, qui ne marche que pour les charges Stripe avec nom/email de facturation.
+function normalizePersonName(name) {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+}
+
+/** Payeur de la transaction elle-même, indépendamment de l'adhérent concerné : payeur explicitement
+ * lié (ex. nom saisi à la main quand Stripe n'en fournit aucun), sinon celui retrouvé
+ * automatiquement via Stripe, sinon une fiche payeur portant exactement le nom affiché comme
+ * "payeur" de la transaction (tx.member — même rapprochement que transaction-detail-view.tsx). */
+function findTransactionPayer(tx) {
   if (tx.linked_payer_id) {
     const payer = db.getPayerById(tx.linked_payer_id)
     if (payer) return payer
   }
-  return db.findPayerForTransaction(tx)
+  const detected = db.findPayerForTransaction(tx)
+  if (detected) return detected
+  if (tx.member) {
+    const target = normalizePersonName(tx.member)
+    return db.getPayers().find((p) => normalizePersonName(`${p.first_name} ${p.last_name}`) === target) ?? null
+  }
+  return null
 }
 
-/** Nom à ajouter dans le descriptif de la facture (ex. "Lucas FRANCOU") quand l'adhérent facturé
- * est un enfant dont le parent est nommé sur la facture à sa place — indépendant de "overrides" :
- * reste correct même une fois que le formulaire d'aperçu a pré-rempli le nom du parent. */
-function computeDescriptionSuffix(tx, forcedClientId) {
+/** Personne à facturer pour une transaction, et adhérent concerné (pour le descriptif).
+ * La facture est TOUJOURS au nom de celui qui a payé : si l'adhérent associé (forcedClientId, ex.
+ * bouton facture de l'onglet Adhérents, ou le champ "Adhérent lié" de la transaction) est déclaré
+ * enfant d'un payeur, c'est ce payeur ; sinon le payeur de la transaction (ex. le parent qui a
+ * réglé par carte alors que l'enfant n'est pas encore rattaché à sa fiche) ; à défaut, l'adhérent
+ * lui-même. */
+function resolveInvoiceParties(tx, forcedClientId) {
   const clientId = forcedClientId || tx.linked_client_id
-  if (!clientId) return null
-  const client = db.getClientById(clientId)
-  if (!client || !client.payer_id || client.payer_relationship === "self") return null
-  return `${client.first_name} ${client.last_name}`.trim()
+  const client = clientId ? db.getClientById(clientId) : null
+  if (client) {
+    const identity = resolveClientIdentity(client)
+    if (identity !== client) return { billed: identity, adherent: client }
+    const txPayer = findTransactionPayer(tx)
+    // Payeur "self" de l'adhérent = la même personne : pas d'adhérent à mentionner en plus.
+    if (txPayer && txPayer.id !== client.payer_id) return { billed: txPayer, adherent: client }
+    return { billed: client, adherent: null }
+  }
+  return { billed: findTransactionPayer(tx), adherent: null }
+}
+
+function resolveClientForInvoice(tx, forcedClientId) {
+  return resolveInvoiceParties(tx, forcedClientId).billed
+}
+
+/** Nom à ajouter dans le descriptif de la facture (ex. "Lucas FRANCOU") quand l'adhérent concerné
+ * n'est pas la personne nommée sur la facture (parent payeur) — indépendant de "overrides" : reste
+ * correct même une fois que le formulaire d'aperçu a pré-rempli le nom du parent. */
+function computeDescriptionSuffix(tx, forcedClientId) {
+  const { adherent } = resolveInvoiceParties(tx, forcedClientId)
+  if (!adherent) return null
+  return `${adherent.first_name} ${adherent.last_name}`.trim()
 }
 
 function applyDescriptionSuffix(tx, descriptionSuffix) {
@@ -621,10 +651,10 @@ ipcMain.handle("receipts:download-bulk", async (_e, items) => {
           errors.push(`${adherentFirstName} ${adherentLastName}`.trim())
           continue
         }
-        // La facture est au nom du payeur si l'adhérent est un enfant (voir resolveClientIdentity),
+        // La facture est au nom du payeur si l'adhérent ne l'est pas lui-même (voir resolveInvoiceParties),
         // mais le fichier reste nommé d'après l'adhérent lui-même — plus simple à retrouver dans le
         // dossier d'export, même quand plusieurs enfants partagent le même payeur.
-        const client = resolveClientIdentity(adherent)
+        const client = resolveClientForInvoice(tx, item.clientId)
         const invoiceNumber = db.getOrAssignInvoiceNumber(tx.id)
         const txForInvoice = applyDescriptionSuffix(
           { ...tx, invoice_number: invoiceNumber },
