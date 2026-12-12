@@ -15,31 +15,22 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { useClientsStore } from "@/lib/clients-store"
-import { clientFullName, normalizeClientName } from "@/lib/client-payments"
+import { defaultKeep, findDuplicateGroups, normalizeBirthDate } from "@/lib/client-duplicates"
+import { usePayersStore } from "@/lib/payers-store"
+import { clientFullName, payerFullName } from "@/lib/client-payments"
 import { useTranslation } from "@/lib/i18n/context"
 import type { Client } from "@/lib/mock-data"
 import { useSeasons } from "@/lib/seasons-store"
 import { useTransactionsStore } from "@/lib/transactions-store"
-
-const FRENCH_MONTHS = [
-  "janvier", "fevrier", "mars", "avril", "mai", "juin",
-  "juillet", "aout", "septembre", "octobre", "novembre", "decembre",
-]
-
-/** Les dates de naissance arrivent sous plusieurs formes ("26 août 2010" depuis l'import Excel,
- * "2010-08-26" depuis la saisie manuelle) : ramenées en ISO pour pouvoir les comparer. */
-function normalizeBirthDate(value: string | null): string | null {
-  if (!value) return null
-  const v = value.trim()
-  if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10)
-  const m = normalizeClientName(v).match(/^(\d{1,2})(?:er)? ([a-z]+) (\d{4})$/)
-  if (m) {
-    const month = FRENCH_MONTHS.indexOf(m[2])
-    if (month >= 0) return `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`
-  }
-  return v
-}
 
 /** Deux fiches du groupe se contredisent-elles (emails ou dates de naissance renseignés et
  * différents) ? Signal d'homonymes possibles : on prévient, sans bloquer la fusion. */
@@ -51,32 +42,30 @@ function hasConflict(group: Client[]): boolean {
 
 /** Fiche conservée par défaut : celle déjà reliée à un payeur, sinon la plus ancienne (la liste
  * des clients est triée par date de création). */
-function defaultKeep(group: Client[]): string {
-  return (group.find((c) => c.payerId) ?? group[0]).id
-}
 
 export function MergeDuplicatesDialog() {
   const { t } = useTranslation()
   const { clients, mergeClients } = useClientsStore()
+  const { payers } = usePayersStore()
+  function relationshipLabel(c: Client): string | null {
+    if (!c.payerId || !c.payerRelationship) return null
+    if (c.payerRelationship === "self") return t.clients.duplicatesRoleSelf
+    const payer = payers.find((p) => p.id === c.payerId)
+    return t.clients.duplicatesRoleChild.replace("{payer}", payer ? payerFullName(payer) : "—")
+  }
   const { seasons, reloadActiveSeasonMap, getOtherSeasonRoster } = useSeasons()
   const { refresh: refreshTransactions } = useTransactionsStore()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [keepByGroup, setKeepByGroup] = useState<Record<string, string>>({})
   const [seasonsByClient, setSeasonsByClient] = useState<Record<string, string[]>>({})
+  // Fusion manuelle : pour une même personne que la détection automatique, volontairement prudente
+  // (parents/enfants), ne regroupe pas — ex. "Sonia MABIL" et "Sonia VIAUD MABIL".
+  const [manualKeepId, setManualKeepId] = useState<string | null>(null)
+  const [manualDropId, setManualDropId] = useState<string | null>(null)
 
-  // Regroupement par nom normalisé (casse et accents ignorés) : "Manon LENOIS" = "Manon Lenois".
-  const groups = useMemo(() => {
-    const byName = new Map<string, Client[]>()
-    for (const c of clients) {
-      const key = normalizeClientName(clientFullName(c))
-      if (!key) continue
-      byName.set(key, [...(byName.get(key) ?? []), c])
-    }
-    return Array.from(byName.entries())
-      .filter(([, list]) => list.length > 1)
-      .map(([key, list]) => ({ key, clients: list }))
-  }, [clients])
+  // Même nom normalisé, ou même email avec un nom incomplet (voir lib/client-duplicates.ts).
+  const groups = useMemo(() => findDuplicateGroups(clients), [clients])
 
   useEffect(() => {
     if (!open) return
@@ -99,7 +88,54 @@ export function MergeDuplicatesDialog() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, seasons])
 
-  if (groups.length === 0) return null
+  const clientItems = [...clients]
+    .sort((a, b) =>
+      `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "fr", { sensitivity: "base" }),
+    )
+    .map((c) => ({ value: c.id, label: `${c.lastName} ${c.firstName}`.trim() || "—", client: c }))
+  const manualKeep = clients.find((c) => c.id === manualKeepId)
+  const manualDrop = clients.find((c) => c.id === manualDropId)
+  const manualConflict = manualKeep && manualDrop ? hasConflict([manualKeep, manualDrop]) : false
+
+  function describe(c: Client) {
+    return [c.email || null, c.birthDate || null, relationshipLabel(c)].filter(Boolean).join(" · ")
+  }
+
+  async function handleManualMerge() {
+    if (!manualKeepId || !manualDropId || manualKeepId === manualDropId) return
+    setBusy(true)
+    const result = await mergeClients(manualKeepId, manualDropId)
+    await finish(result.ok ? 1 : 0)
+    if (result.ok) {
+      setManualKeepId(null)
+      setManualDropId(null)
+    }
+  }
+
+  function clientSelect(value: string | null, onChange: (v: string | null) => void, exclude: string | null) {
+    return (
+      <Select
+        items={clientItems.map(({ value, label }) => ({ value, label }))}
+        value={value}
+        onValueChange={(v) => onChange(v ? String(v) : null)}
+      >
+        <SelectTrigger size="sm" className="w-full">
+          <SelectValue placeholder={t.clients.duplicatesManualPick} />
+        </SelectTrigger>
+        <SelectContent className="max-h-64">
+          <SelectGroup>
+            {clientItems
+              .filter((i) => i.value !== exclude)
+              .map((i) => (
+                <SelectItem key={i.value} value={i.value}>
+                  {i.label}
+                </SelectItem>
+              ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    )
+  }
 
   function keepIdFor(group: { key: string; clients: Client[] }) {
     return keepByGroup[group.key] ?? defaultKeep(group.clients)
@@ -142,7 +178,9 @@ export function MergeDuplicatesDialog() {
         render={
           <Button variant="outline">
             <CopyIcon data-icon="inline-start" />
-            {t.clients.duplicatesButton.replace("{count}", String(groups.length))}
+            {groups.length > 0
+              ? t.clients.duplicatesButton.replace("{count}", String(groups.length))
+              : t.clients.duplicatesButtonNone}
           </Button>
         }
       />
@@ -159,7 +197,9 @@ export function MergeDuplicatesDialog() {
             return (
               <div key={group.key} className="flex flex-col gap-2 rounded-lg border p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium">{clientFullName(group.clients[0])}</p>
+                  <p className="text-sm font-medium">
+                    {clientFullName(group.clients.find((c) => c.id === keepId) ?? group.clients[0])}
+                  </p>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => handleMergeOne(group)}>
                     {t.clients.duplicatesMerge}
                   </Button>
@@ -186,6 +226,9 @@ export function MergeDuplicatesDialog() {
                         <span>{clientFullName(c)}</span>
                         <span className="text-muted-foreground">{c.email || "—"}</span>
                         <span className="text-muted-foreground">{c.birthDate || "—"}</span>
+                        {relationshipLabel(c) ? (
+                          <span className="text-muted-foreground">{relationshipLabel(c)}</span>
+                        ) : null}
                         <span className="text-muted-foreground">
                           {t.clients.duplicatesSeasons} : {(seasonsByClient[c.id] ?? []).join(", ") || "—"}
                         </span>
@@ -196,13 +239,44 @@ export function MergeDuplicatesDialog() {
               </div>
             )
           })}
+
+          <div className="flex flex-col gap-2 rounded-lg border border-dashed p-3">
+            <p className="text-sm font-medium">{t.clients.duplicatesManualTitle}</p>
+            <p className="text-xs text-muted-foreground">{t.clients.duplicatesManualHint}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-primary">{t.clients.duplicatesKeep}</span>
+                {clientSelect(manualKeepId, setManualKeepId, manualDropId)}
+                {manualKeep ? <span className="text-xs text-muted-foreground">{describe(manualKeep)}</span> : null}
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium">{t.clients.duplicatesManualDrop}</span>
+                {clientSelect(manualDropId, setManualDropId, manualKeepId)}
+                {manualDrop ? <span className="text-xs text-muted-foreground">{describe(manualDrop)}</span> : null}
+              </div>
+            </div>
+            {manualConflict ? (
+              <p className="text-xs text-destructive">{t.clients.duplicatesConflict}</p>
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              className="self-end"
+              disabled={busy || !manualKeepId || !manualDropId || manualKeepId === manualDropId}
+              onClick={handleManualMerge}
+            >
+              {t.clients.duplicatesMerge}
+            </Button>
+          </div>
         </div>
 
         <DialogFooter>
           <DialogClose render={<Button variant="outline">{t.common.cancel}</Button>} />
-          <Button onClick={handleMergeAll} disabled={busy}>
-            {t.clients.duplicatesMergeAll}
-          </Button>
+          {groups.length > 0 ? (
+            <Button onClick={handleMergeAll} disabled={busy}>
+              {t.clients.duplicatesMergeAll}
+            </Button>
+          ) : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -55,6 +55,7 @@ import { useDisciplinesStore } from "@/lib/disciplines-store"
 import { applyEquipmentAutoMatch } from "@/lib/equipment-matching"
 import { useEquipmentStore } from "@/lib/equipment-store"
 import { useClientsStore } from "@/lib/clients-store"
+import { usePayersStore } from "@/lib/payers-store"
 import { ASSIGNABLE_CATEGORIES, formatDate, formatEuro, type Category } from "@/lib/mock-data"
 import { downloadReceiptOrOpenPreview } from "@/lib/receipt-actions"
 import { useSeasonClients, useSeasonTransactions } from "@/lib/seasons-store"
@@ -68,6 +69,15 @@ export function TransactionsTable() {
   const rows = useSeasonTransactions()
   const { categorize: categorizeInStore } = useTransactionsStore()
   const { clients, updateClient } = useClientsStore()
+  const { payers } = usePayersStore()
+  // Nom du payeur lu sur sa fiche (et non le texte figé dans la transaction) : un renommage dans
+  // l'onglet Payeurs ou depuis le détail se voit immédiatement ici. Même format que le détail.
+  const payerNameById = useMemo(
+    () => new Map(payers.map((p) => [p.id, `${p.lastName} ${p.firstName}`.trim()])),
+    [payers],
+  )
+  const payerLabel = (tx: { member: string | null; linkedPayerId?: string | null }) =>
+    (tx.linkedPayerId ? payerNameById.get(tx.linkedPayerId) : undefined) || tx.member || ""
   const { setClientSeasonInfo, hasActiveSeason } = useSeasonClients()
   const { disciplines } = useDisciplinesStore()
   const prices = Object.fromEntries(disciplines.map((d) => [d.label, d.price]))
@@ -125,7 +135,7 @@ export function TransactionsTable() {
     return rows.filter((t) => {
       if (query) {
         const q = query.toLowerCase()
-        const hay = `${t.description} ${t.member ?? ""} ${t.id}`.toLowerCase()
+        const hay = `${t.description} ${t.member ?? ""} ${payerLabel(t)} ${t.id}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       if (category !== "all" && t.category !== category) return false
@@ -138,7 +148,7 @@ export function TransactionsTable() {
       }
       return true
     })
-  }, [rows, query, category, method, status, period])
+  }, [rows, query, category, method, status, period, payerNameById])
 
   const summary = useMemo(() => {
     let entrees = 0
@@ -368,9 +378,9 @@ export function TransactionsTable() {
                 <TableCell>
                   <div className="flex flex-col">
                     <span className="font-medium">{tx.description}</span>
-                    {tx.member ? (
+                    {payerLabel(tx) ? (
                       <span className="text-xs text-muted-foreground">
-                        {tx.member}
+                        {payerLabel(tx)}
                       </span>
                     ) : null}
                   </div>

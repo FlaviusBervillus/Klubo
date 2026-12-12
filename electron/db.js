@@ -650,6 +650,11 @@ function mergeClients(keepId, dropId) {
       fill.payer_id = drop.payer_id
       fill.payer_relationship = drop.payer_relationship
     }
+    // Même personne, même payeur : si l'une des fiches la déclare "self", elle ne peut pas être
+    // aussi son propre "enfant" (cas d'une fiche Stripe "self" fusionnée dans la fiche importée).
+    if (keep.payer_id && keep.payer_id === drop.payer_id && drop.payer_relationship === "self") {
+      fill.payer_relationship = "self"
+    }
     const fillColumns = Object.keys(fill)
     if (fillColumns.length > 0) {
       database

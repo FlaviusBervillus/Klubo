@@ -597,6 +597,13 @@ export interface Dictionary {
     duplicatesMergeAll: string
     duplicatesConflict: string
     duplicatesSeasons: string
+    duplicatesRoleSelf: string
+    duplicatesRoleChild: string
+    duplicatesButtonNone: string
+    duplicatesManualTitle: string
+    duplicatesManualHint: string
+    duplicatesManualDrop: string
+    duplicatesManualPick: string
     duplicatesMerged: string
     reusedExisting: string
     bringForwardConfirm: string
