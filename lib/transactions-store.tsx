@@ -74,6 +74,7 @@ const TransactionsContext = createContext<{
   updateLinkedClient: (id: string, clientId: string | null) => Promise<void>
   updateLinkedPayer: (id: string, payerId: string | null) => Promise<void>
   addTransaction: (input: NewTransaction) => Promise<void>
+  deleteTransaction: (id: string) => Promise<{ ok: true } | { ok: false; error?: string }>
   refresh: () => Promise<void>
 } | null>(null)
 
@@ -149,6 +150,14 @@ export function TransactionsProvider({ children }: { children: React.ReactNode }
     await refresh()
   }
 
+  async function deleteTransaction(id: string): Promise<{ ok: true } | { ok: false; error?: string }> {
+    const electronApi = api()
+    if (!electronApi) return { ok: false }
+    const result = await electronApi.db.deleteManualTransaction(id)
+    if (result.ok) setTransactions((prev) => prev.filter((tx) => tx.id !== id))
+    return result
+  }
+
   function getTransaction(id: string) {
     return transactions.find((tx) => tx.id === id)
   }
@@ -166,6 +175,7 @@ export function TransactionsProvider({ children }: { children: React.ReactNode }
         updateLinkedClient,
         updateLinkedPayer,
         addTransaction,
+        deleteTransaction,
         refresh,
       }}
     >

@@ -849,6 +849,20 @@ function deleteTransaction(id) {
   softDelete(getDb(), "transactions", "id", id)
 }
 
+/** Suppression demandée depuis l'interface : réservée aux écritures saisies à la main. Une écriture
+ * issue de Stripe (charge ou tentative de paiement) reviendrait à la prochaine synchro et ne doit de
+ * toute façon pas disparaître de la compta. Le numéro de facture éventuel reste réservé
+ * (suppression logique, voir nextNumberForDate) : jamais réattribué à une autre transaction. */
+function deleteManualTransaction(id) {
+  const tx = getTransactionById(id)
+  if (!tx) return { ok: false, error: "Transaction introuvable." }
+  if (tx.stripe_charge_id || tx.stripe_payment_intent_id || tx.method === "stripe") {
+    return { ok: false, error: "Seules les transactions saisies manuellement peuvent être supprimées." }
+  }
+  deleteTransaction(id)
+  return { ok: true }
+}
+
 /* ---------- Bank transactions (GoCardless) ---------- */
 function getBankTransactions() {
   return getDb().prepare("SELECT * FROM bank_transactions WHERE deleted_at IS NULL ORDER BY date DESC").all()
@@ -1688,6 +1702,7 @@ module.exports = {
   upsertTransactionById,
   updateTransaction,
   deleteTransaction,
+  deleteManualTransaction,
   getBankTransactions,
   insertBankTransactions,
   getSettings,

@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
   ArrowLeftIcon,
   ArrowDownLeftIcon,
@@ -15,6 +15,7 @@ import {
   DownloadIcon,
   CreditCardIcon,
   ChevronDownIcon,
+  Trash2Icon,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -37,8 +38,10 @@ import {
 } from "@/components/ui/accordion"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -82,6 +85,7 @@ import { useTransactionsStore } from "@/lib/transactions-store"
 export function TransactionDetailView() {
   const { t } = useTranslation()
   const searchParams = useSearchParams()
+  const router = useRouter()
   const id = searchParams.get("id") ?? ""
   const {
     getTransaction,
@@ -91,6 +95,7 @@ export function TransactionDetailView() {
     updateDescription: updateDescriptionInStore,
     updateLinkedClient: updateLinkedClientInStore,
     updateLinkedPayer: updateLinkedPayerInStore,
+    deleteTransaction: deleteTransactionInStore,
   } = useTransactionsStore()
   const { clients, updateClient } = useClientsStore()
   const { payers } = usePayersStore()
@@ -100,6 +105,8 @@ export function TransactionDetailView() {
   const { items: equipmentItems, updateItem: updateEquipmentItem } = useEquipmentStore()
   const tx = getTransaction(id)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
 
   if (!loaded) return null
   if (!tx) {
@@ -127,6 +134,22 @@ export function TransactionDetailView() {
   // saisie à la main (espèces/chèque, jamais produite par Stripe) doit pouvoir être corrigée après
   // coup sans risquer de désynchroniser la source externe.
   const isManualCashOrCheque = !tx.stripe && (tx.method === "especes" || tx.method === "cheque")
+  // Toute écriture saisie à la main (jamais produite par la synchro Stripe, y compris les tentatives
+  // échouées "pi_…") peut être supprimée — même règle que deleteManualTransaction côté Electron.
+  const isManualEntry = !tx.stripe && tx.method !== "stripe" && !tx.id.startsWith("pi_")
+
+  async function confirmDelete() {
+    setDeleteBusy(true)
+    const result = await deleteTransactionInStore(txId)
+    setDeleteBusy(false)
+    if (!result.ok) {
+      toast.error(result.error ?? t.transactionDetail.deleteError)
+      return
+    }
+    setDeleteOpen(false)
+    toast.success(t.transactionDetail.deleted)
+    router.push("/transactions")
+  }
 
   function openReceiptPreview() {
     setPreviewOpen(true)
@@ -171,10 +194,40 @@ export function TransactionDetailView() {
     label: t.categories[c],
   }))
 
+  // "Nom Prénom" partout dans ce détail : c'est l'ordre des listes Payeurs/Adhérents.
+  const displayName = (p: { firstName: string; lastName: string }) => `${p.lastName} ${p.firstName}`.trim()
+  const byDisplayName = <T extends { firstName: string; lastName: string }>(a: T, b: T) =>
+    displayName(a).localeCompare(displayName(b), "fr", { sensitivity: "base" })
+
+  const sortedClients = [...clients].sort(byDisplayName)
   const clientSelectItems = [
     { value: "none", label: t.transactionDetail.none },
-    ...clients.map((c) => ({ value: c.id, label: clientFullName(c) })),
+    ...sortedClients.map((c) => ({ value: c.id, label: displayName(c) })),
   ]
+
+  // Un payeur qui est lui-même adhérent (fiche adhérent "self", ou même nom qu'un adhérent) se choisit
+  // UNIQUEMENT via "Adhérent lié" — sinon on risquerait de saisir la même personne deux fois.
+  const clientNames = new Set(clients.map((c) => normalizeClientName(clientFullName(c))))
+  const selfPayerIds = new Set(
+    clients.filter((c) => c.payerId && c.payerRelationship === "self").map((c) => c.payerId as string),
+  )
+  const isAdherentPayer = (p: (typeof payers)[number]) =>
+    selfPayerIds.has(p.id) || clientNames.has(normalizeClientName(payerFullName(p)))
+  const payerOnlyOptions = payers.filter((p) => !isAdherentPayer(p)).sort(byDisplayName)
+
+  // Le champ affiche la fiche payeur liée (et non le texte figé de la transaction) : un renommage
+  // dans l'onglet Payeurs se voit donc immédiatement ici.
+  const linkedPayer = tx.linkedPayerId ? payers.find((p) => p.id === tx.linkedPayerId) : undefined
+  const payerInputValue = linkedPayer ? displayName(linkedPayer) : (tx.member ?? "")
+
+  /** Cherche une personne par nom, saisi dans un ordre ou l'autre ("Nom Prénom" ou "Prénom Nom"). */
+  function matchesName(p: { firstName: string; lastName: string }, value: string) {
+    const v = normalizeClientName(value)
+    return (
+      normalizeClientName(`${p.lastName} ${p.firstName}`) === v ||
+      normalizeClientName(`${p.firstName} ${p.lastName}`) === v
+    )
+  }
 
   // Cas fréquent : un parent règle la cotisation de son enfant, la transaction reste à son nom —
   // on le détecte (via le payeur, pas l'adhérent) pour proposer de réattribuer directement à
@@ -193,18 +246,44 @@ export function TransactionDetailView() {
    * facturation) ou pour un stagiaire sans fiche existante — on retrouve ou crée le payeur
    * correspondant, et ce lien explicite survit à toute resynchro Stripe (voir resolveClientForInvoice). */
   async function updateMemberAndLinkPayer(value: string) {
-    await updateMemberInStore(txId, value || null)
     if (!value) {
+      await updateMemberInStore(txId, null)
       await updateLinkedPayerInStore(txId, null)
+      return
+    }
+    // Nom d'un adhérent : on le rattache comme adhérent (et son propre payeur s'il en a un) au lieu
+    // de créer une fiche payeur en double.
+    const adherent = clients.find((c) => matchesName(c, value))
+    if (adherent) {
+      await selectAdherent(adherent.id)
+      toast.info(t.transactionDetail.payerIsAdherent.replace("{name}", displayName(adherent)))
+      return
+    }
+    const existing = payerOnlyOptions.find((p) => matchesName(p, value))
+    if (existing) {
+      await selectExistingPayer(existing)
       return
     }
     const electronApi = window.electronAPI
     if (!electronApi) return
+    // Saisie attendue dans l'ordre affiché : "Nom Prénom".
     const parts = value.trim().split(/\s+/)
-    const firstName = parts[0] || ""
-    const lastName = parts.slice(1).join(" ") || ""
+    const lastName = parts[0] || ""
+    const firstName = parts.slice(1).join(" ") || ""
+    await updateMemberInStore(txId, `${firstName} ${lastName}`.trim())
     const payerId = await electronApi.db.findOrCreatePayerByName(firstName, lastName)
     await updateLinkedPayerInStore(txId, payerId)
+  }
+
+  /** Adhérent lié : s'il est son propre payeur, la transaction est aussi liée à cette fiche payeur —
+   * pas besoin de le ressaisir dans "Payeur lié". */
+  async function selectAdherent(clientId: string | null) {
+    await updateLinkedClientInStore(txId, clientId)
+    const client = clientId ? clients.find((c) => c.id === clientId) : undefined
+    if (client && client.payerRelationship === "self" && client.payerId) {
+      await updateMemberInStore(txId, clientFullName(client))
+      await updateLinkedPayerInStore(txId, client.payerId)
+    }
   }
 
   /** Choisir un payeur déjà existant dans le menu (voir DropdownMenu ci-dessous) : lie directement
@@ -229,6 +308,26 @@ export function TransactionDetailView() {
         <ArrowLeftIcon data-icon="inline-start" />
         {t.transactionDetail.back}
       </Button>
+
+      <Dialog open={deleteOpen} onOpenChange={(open) => !deleteBusy && setDeleteOpen(open)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t.transactionDetail.deleteConfirmTitle}</DialogTitle>
+            <DialogDescription>
+              {t.transactionDetail.deleteConfirmDescription.replace("{name}", tx.description)}
+              {tx.invoiceNumber
+                ? " " + t.transactionDetail.deleteConfirmInvoice.replace("{number}", tx.invoiceNumber)
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline">{t.common.cancel}</Button>} />
+            <Button variant="destructive" onClick={confirmDelete} disabled={deleteBusy}>
+              {t.transactionDetail.deleteButton}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
@@ -256,7 +355,21 @@ export function TransactionDetailView() {
             </h2>
           )}
         </div>
-        <Amount value={signed} className="text-3xl" />
+        <div className="flex items-center gap-3">
+          <Amount value={signed} className="text-3xl" />
+          {isManualEntry ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-destructive"
+              aria-label={t.transactionDetail.deleteButton}
+              title={t.transactionDetail.deleteButton}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2Icon className="size-4" />
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <div className="grid gap-6 md:grid-cols-2">
@@ -326,13 +439,13 @@ export function TransactionDetailView() {
             <MetaRow icon={UserIcon} label={t.transactionDetail.linkedMember}>
               <div className="flex items-center gap-0.5">
                 <Input
-                  key={`${tx.id}-${tx.member ?? ""}`}
-                  defaultValue={tx.member ?? ""}
+                  key={`${tx.id}-${payerInputValue}`}
+                  defaultValue={payerInputValue}
                   placeholder={t.transactionDetail.none}
                   className="h-7 w-36 border-transparent bg-transparent px-2 text-right text-sm font-medium hover:border-input"
                   onBlur={(e) => {
                     const value = e.target.value.trim()
-                    if (value !== (tx.member ?? "")) {
+                    if (value !== payerInputValue) {
                       updateMemberAndLinkPayer(value)
                     }
                   }}
@@ -351,12 +464,12 @@ export function TransactionDetailView() {
                     <ChevronDownIcon className="size-3.5" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="max-h-64">
-                    {payers.length === 0 ? (
+                    {payerOnlyOptions.length === 0 ? (
                       <DropdownMenuItem disabled>{t.transactionDetail.none}</DropdownMenuItem>
                     ) : (
-                      payers.map((p) => (
+                      payerOnlyOptions.map((p) => (
                         <DropdownMenuItem key={p.id} onClick={() => selectExistingPayer(p)}>
-                          {`${p.firstName} ${p.lastName}`.trim()}
+                          {displayName(p)}
                         </DropdownMenuItem>
                       ))
                     )}
@@ -369,7 +482,7 @@ export function TransactionDetailView() {
               <Select
                 items={clientSelectItems}
                 value={tx.linkedClientId ?? "none"}
-                onValueChange={(v) => updateLinkedClientInStore(txId, v && v !== "none" ? v : null)}
+                onValueChange={(v) => selectAdherent(v && v !== "none" ? v : null)}
               >
                 <SelectTrigger size="sm" className="h-7 border-transparent bg-transparent pr-1.5 pl-2 font-medium hover:border-input">
                   <SelectValue />
@@ -377,9 +490,9 @@ export function TransactionDetailView() {
                 <SelectContent>
                   <SelectGroup>
                     <SelectItem value="none">{t.transactionDetail.none}</SelectItem>
-                    {clients.map((c) => (
+                    {sortedClients.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
-                        {clientFullName(c)}
+                        {displayName(c)}
                       </SelectItem>
                     ))}
                   </SelectGroup>

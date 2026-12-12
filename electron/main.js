@@ -271,6 +271,7 @@ ipcMain.handle("db:createTransaction", (_e, tx) => {
   db.createTransaction({ ...tx, id: tx.id || crypto.randomUUID() })
 })
 ipcMain.handle("db:updateTransaction", (_e, id, patch) => db.updateTransaction(id, patch))
+ipcMain.handle("db:deleteManualTransaction", (_e, id) => db.deleteManualTransaction(id))
 
 ipcMain.handle("db:getBankTransactions", () => db.getBankTransactions())
 

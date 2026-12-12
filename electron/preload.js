@@ -67,6 +67,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     getTransactions: () => ipcRenderer.invoke("db:getTransactions"),
     createTransaction: (tx) => ipcRenderer.invoke("db:createTransaction", tx),
     updateTransaction: (id, patch) => ipcRenderer.invoke("db:updateTransaction", id, patch),
+    deleteManualTransaction: (id) => ipcRenderer.invoke("db:deleteManualTransaction", id),
 
     getBankTransactions: () => ipcRenderer.invoke("db:getBankTransactions"),
 

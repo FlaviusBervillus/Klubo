@@ -194,6 +194,13 @@ export interface Dictionary {
     invoiceNumber: string
     invoiceNumberPending: string
     pickExistingPayer: string
+    payerIsAdherent: string
+    deleteButton: string
+    deleteConfirmTitle: string
+    deleteConfirmDescription: string
+    deleteConfirmInvoice: string
+    deleted: string
+    deleteError: string
     guardianHint: string
     none: string
     receipt: string

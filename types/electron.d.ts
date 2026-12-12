@@ -306,6 +306,7 @@ declare global {
         getTransactions: () => Promise<DbTransaction[]>
         createTransaction: (tx: Record<string, unknown>) => Promise<void>
         updateTransaction: (id: string, patch: Record<string, unknown>) => Promise<void>
+        deleteManualTransaction: (id: string) => Promise<{ ok: true } | { ok: false; error?: string }>
 
         getBankTransactions: () => Promise<DbBankTransaction[]>
 
