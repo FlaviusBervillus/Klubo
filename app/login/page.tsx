@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { MonitorXIcon, SwordIcon } from "lucide-react"
+import { MonitorXIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -50,22 +50,24 @@ export default function LoginPage() {
         <LanguageToggle />
       </div>
 
-      <div className="flex flex-col items-center gap-2">
-        <div className="flex size-12 items-center justify-center overflow-hidden rounded-xl bg-primary text-primary-foreground">
+      <div className="flex flex-col items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/klubo-logo.svg" alt="Klubo" className="h-16 w-auto" />
+        <div className="flex items-center gap-2">
           {settings.logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={settings.logoUrl}
-              alt={settings.name}
-              className="size-full object-cover"
-            />
-          ) : (
-            <SwordIcon className="size-6" />
-          )}
+            <div className="flex size-8 items-center justify-center overflow-hidden rounded-lg">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={settings.logoUrl}
+                alt={settings.name}
+                className="size-full object-cover"
+              />
+            </div>
+          ) : null}
+          <span className="text-sm font-medium text-muted-foreground">
+            {settings.name}
+          </span>
         </div>
-        <span className="text-sm font-medium text-muted-foreground">
-          {settings.name}
-        </span>
       </div>
 
       {!available ? (
