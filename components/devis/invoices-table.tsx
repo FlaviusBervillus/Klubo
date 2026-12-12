@@ -17,7 +17,7 @@ import { ReceiptPreviewDialog } from "@/components/transactions/receipt-preview-
 import { useTransactionsStore } from "@/lib/transactions-store"
 import { useClientsStore } from "@/lib/clients-store"
 import { usePayersStore } from "@/lib/payers-store"
-import { clientFullName } from "@/lib/client-payments"
+import { invoiceBilledName } from "@/lib/client-payments"
 import { formatDate, formatEuro, type Transaction } from "@/lib/mock-data"
 import { useTranslation } from "@/lib/i18n/context"
 
@@ -29,15 +29,7 @@ export function InvoicesTable({ search }: { search: string }) {
   const [previewId, setPreviewId] = useState<string | null>(null)
 
   function invoicePayerName(tx: Transaction) {
-    if (tx.linkedClientId) {
-      const client = clients.find((c) => c.id === tx.linkedClientId)
-      if (client) return clientFullName(client)
-    }
-    if (tx.linkedPayerId) {
-      const payer = payers.find((p) => p.id === tx.linkedPayerId)
-      if (payer) return `${payer.firstName} ${payer.lastName}`.trim()
-    }
-    return tx.member || "—"
+    return invoiceBilledName(tx, clients, payers)
   }
 
   const query = search.trim().toLowerCase()
