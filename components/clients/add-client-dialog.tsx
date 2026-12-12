@@ -28,6 +28,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/lib/auth-context"
 import { useClientsStore } from "@/lib/clients-store"
+import { clientFullName, normalizeClientName } from "@/lib/client-payments"
 import { useDisciplinesStore } from "@/lib/disciplines-store"
 import { canEditPayment } from "@/lib/permissions"
 import { useSeasonClients } from "@/lib/seasons-store"
@@ -136,6 +137,25 @@ export function AddClientDialog({ client }: { client?: Client } = {}) {
         await updateClient(client.id, { status, paid })
       }
     } else {
+      // Une personne déjà connue (souvent inscrite une saison précédente) n'est jamais recréée :
+      // une seconde fiche ferait apparaître des doublons partout (payeurs, factures...). Même nom,
+      // et aucun email contradictoire : on inscrit la fiche existante à la saison active.
+      const typedEmail = normalizedForm.email.trim().toLowerCase()
+      const existing = hasActiveSeason
+        ? clients.find(
+            (c) =>
+              normalizeClientName(clientFullName(c)) ===
+                normalizeClientName(`${normalizedForm.firstName} ${normalizedForm.lastName}`) &&
+              (!typedEmail || !c.email || c.email.trim().toLowerCase() === typedEmail),
+          )
+        : undefined
+      if (existing) {
+        await setClientSeasonInfo(existing.id, { status: normalizedForm.status, paid: normalizedForm.paid })
+        setForm(emptyForm)
+        setOpen(false)
+        toast.success(t.clients.reusedExisting.replace("{name}", clientFullName(existing)))
+        return
+      }
       // À la création, le cours/paiement saisis deviennent la valeur par défaut de la fiche.
       const newId = crypto.randomUUID()
       await addClient({

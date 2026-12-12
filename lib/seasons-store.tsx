@@ -50,6 +50,7 @@ const SeasonsContext = createContext<{
   resetActiveSeasonClients: () => Promise<void>
   getOtherSeasonRoster: (seasonId: string) => Promise<SeasonMap>
   bringClientForward: (clientId: string, previousStatus: CourseType) => Promise<void>
+  reloadActiveSeasonMap: () => Promise<void>
 } | null>(null)
 
 export function SeasonsProvider({ children }: { children: React.ReactNode }) {
@@ -215,6 +216,7 @@ export function SeasonsProvider({ children }: { children: React.ReactNode }) {
         resetActiveSeasonClients,
         getOtherSeasonRoster,
         bringClientForward,
+        reloadActiveSeasonMap,
       }}
     >
       {children}

@@ -54,6 +54,10 @@ const ClientsContext = createContext<{
   addClient: (input: NewClient) => Promise<void>
   updateClient: (id: string, patch: Partial<NewClient>) => Promise<void>
   deleteClient: (id: string) => Promise<void>
+  mergeClients: (
+    keepId: string,
+    dropId: string,
+  ) => Promise<{ ok: true; movedSeasons: number; movedTransactions: number } | { ok: false; error?: string }>
   analyzeExcelImport: () => Promise<
     { ok: true; items: ImportPlanItem[] } | { ok: false; error?: string; canceled?: boolean }
   >
@@ -110,6 +114,16 @@ export function ClientsProvider({ children }: { children: React.ReactNode }) {
     await refresh()
   }
 
+  /** Fusionne deux fiches d'une même personne (voir mergeClients côté Electron) — l'appelant
+   * rafraîchit ensuite l'effectif de saison et les transactions, qui ont pu changer aussi. */
+  async function mergeClients(keepId: string, dropId: string) {
+    const electronApi = api()
+    if (!electronApi) return { ok: false as const, error: undefined }
+    const result = await electronApi.db.mergeClients(keepId, dropId)
+    await refresh()
+    return result
+  }
+
   async function analyzeExcelImport() {
     const electronApi = api()
     if (!electronApi) return { ok: false as const, error: undefined }
@@ -147,6 +161,7 @@ export function ClientsProvider({ children }: { children: React.ReactNode }) {
         addClient,
         updateClient,
         deleteClient,
+        mergeClients,
         analyzeExcelImport,
         applyExcelImport,
         undoImportBatch,

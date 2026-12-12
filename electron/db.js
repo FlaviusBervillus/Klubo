@@ -589,6 +589,81 @@ function deleteClient(id) {
   }
 }
 
+/** Fusionne deux fiches d'une même personne (doublon créé par un ajout manuel, un import ou une
+ * synchro dans une autre saison) : une personne = une seule fiche, inscrite à plusieurs saisons via
+ * client_seasons. La fiche `keepId` est conservée ; ses champs vides sont complétés par ceux de
+ * `dropId`, les inscriptions de saison et les transactions liées de `dropId` lui sont transférées,
+ * puis `dropId` est supprimée (tombstone, propagée par la synchro). */
+function mergeClients(keepId, dropId) {
+  if (!keepId || !dropId || keepId === dropId) return { ok: false, error: "invalid" }
+  const database = getDb()
+  const keep = getClientById(keepId)
+  const drop = getClientById(dropId)
+  if (!keep || !drop) return { ok: false, error: "not_found" }
+
+  const touchedSeasons = []
+  const touchedTx = []
+  database.exec("BEGIN")
+  try {
+    // Identité : on ne remplace jamais une valeur déjà renseignée sur la fiche conservée.
+    const fill = {}
+    for (const column of ["email", "phone", "address", "postal_code", "city", "birth_date", "board_role"]) {
+      if (!keep[column] && drop[column]) fill[column] = drop[column]
+    }
+    // Le lien payeur va par paire (payeur + nature du lien) : repris seulement s'il manque entièrement.
+    if (!keep.payer_id && drop.payer_id) {
+      fill.payer_id = drop.payer_id
+      fill.payer_relationship = drop.payer_relationship
+    }
+    const fillColumns = Object.keys(fill)
+    if (fillColumns.length > 0) {
+      database
+        .prepare(`UPDATE clients SET ${fillColumns.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`)
+        .run({ ...fill, id: keepId })
+    }
+
+    // Saisons : une inscription de `drop` absente de `keep` est reprise telle quelle ; si les deux
+    // sont inscrites à la même saison, on garde le cours de `keep` (sauf s'il est indéterminé) et
+    // on considère la cotisation payée si l'une des deux fiches l'était.
+    const dropSeasons = database
+      .prepare("SELECT season_id, status, paid FROM client_seasons WHERE client_id = ? AND deleted_at IS NULL")
+      .all(dropId)
+    for (const ds of dropSeasons) {
+      const ks = database
+        .prepare("SELECT status, paid FROM client_seasons WHERE client_id = ? AND season_id = ? AND deleted_at IS NULL")
+        .get(keepId, ds.season_id)
+      const status = ks && ks.status && ks.status !== "Non catégorisé" ? ks.status : ds.status
+      const paid = ks ? ks.paid || ds.paid : ds.paid
+      database
+        .prepare(
+          `INSERT INTO client_seasons (client_id, season_id, status, paid) VALUES (@clientId, @seasonId, @status, @paid)
+           ON CONFLICT(client_id, season_id) DO UPDATE SET status = excluded.status, paid = excluded.paid, deleted_at = NULL`,
+        )
+        .run({ clientId: keepId, seasonId: ds.season_id, status, paid: paid ? 1 : 0 })
+      touchedSeasons.push(ds.season_id)
+    }
+
+    const txRows = database
+      .prepare("SELECT id FROM transactions WHERE linked_client_id = ? AND deleted_at IS NULL")
+      .all(dropId)
+    database.prepare("UPDATE transactions SET linked_client_id = ? WHERE linked_client_id = ?").run(keepId, dropId)
+    for (const row of txRows) touchedTx.push(row.id)
+
+    database.exec("COMMIT")
+  } catch (err) {
+    database.exec("ROLLBACK")
+    throw err
+  }
+
+  bumpAndRecord(database, "clients", "id", keepId)
+  for (const seasonId of touchedSeasons) {
+    bumpAndRecord(database, "client_seasons", "client_id", keepId, `${keepId}:${seasonId}`)
+  }
+  for (const txId of touchedTx) bumpAndRecord(database, "transactions", "id", txId)
+  deleteClient(dropId)
+  return { ok: true, movedSeasons: touchedSeasons.length, movedTransactions: touchedTx.length }
+}
+
 /* ---------- Lots d'import (Excel clients) : traçabilité pour permettre l'annulation ---------- */
 function createImportBatch({ id, createdCount, updatedCount, skippedCount }) {
   const database = getDb()
@@ -1517,6 +1592,7 @@ module.exports = {
   findClientForImport,
   updateClient,
   deleteClient,
+  mergeClients,
   getPayers,
   getPayerById,
   createPayer,

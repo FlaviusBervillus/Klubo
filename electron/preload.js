@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     createClient: (client) => ipcRenderer.invoke("db:createClient", client),
     updateClient: (id, patch) => ipcRenderer.invoke("db:updateClient", id, patch),
     deleteClient: (id) => ipcRenderer.invoke("db:deleteClient", id),
+    mergeClients: (keepId, dropId) => ipcRenderer.invoke("db:mergeClients", keepId, dropId),
 
     getPayers: () => ipcRenderer.invoke("db:getPayers"),
     createPayer: (payer) => ipcRenderer.invoke("db:createPayer", payer),

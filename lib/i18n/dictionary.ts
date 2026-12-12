@@ -582,6 +582,16 @@ export interface Dictionary {
     bringForwardDescription: string
     bringForwardNoSeason: string
     bringForwardEmpty: string
+    duplicatesButton: string
+    duplicatesTitle: string
+    duplicatesDescription: string
+    duplicatesKeep: string
+    duplicatesMerge: string
+    duplicatesMergeAll: string
+    duplicatesConflict: string
+    duplicatesSeasons: string
+    duplicatesMerged: string
+    reusedExisting: string
     bringForwardConfirm: string
     bringForwardSuccess: string
   }

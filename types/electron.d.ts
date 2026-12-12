@@ -237,6 +237,13 @@ declare global {
         createClient: (client: Record<string, unknown>) => Promise<void>
         updateClient: (id: string, patch: Record<string, unknown>) => Promise<void>
         deleteClient: (id: string) => Promise<void>
+        mergeClients: (
+          keepId: string,
+          dropId: string,
+        ) => Promise<
+          | { ok: true; movedSeasons: number; movedTransactions: number }
+          | { ok: false; error?: string }
+        >
 
         getPayers: () => Promise<DbPayer[]>
         createPayer: (

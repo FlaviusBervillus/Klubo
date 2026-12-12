@@ -108,6 +108,7 @@ ipcMain.handle("db:createClient", (_e, client) => {
 })
 ipcMain.handle("db:updateClient", (_e, id, patch) => db.updateClient(id, patch))
 ipcMain.handle("db:deleteClient", (_e, id) => db.deleteClient(id))
+ipcMain.handle("db:mergeClients", (_e, keepId, dropId) => db.mergeClients(keepId, dropId))
 
 ipcMain.handle("db:getPayers", () => db.getPayers())
 ipcMain.handle("db:createPayer", (_e, payer) => {
