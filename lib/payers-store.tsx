@@ -60,6 +60,11 @@ const PayersContext = createContext<{
   deletePayer: (id: string) => Promise<void>
   deletePayerCascade: (id: string) => Promise<{ ok: true; deletedClients: number } | { ok: false }>
   ensurePayerForClient: (clientId: string) => Promise<string | null>
+  findOrCreatePayerByName: (
+    firstName: string,
+    lastName: string,
+    isOrganization?: boolean,
+  ) => Promise<string | null>
   refresh: () => Promise<void>
 } | null>(null)
 
@@ -121,6 +126,18 @@ export function PayersProvider({ children }: { children: React.ReactNode }) {
     return payerId
   }
 
+  async function findOrCreatePayerByName(
+    firstName: string,
+    lastName: string,
+    isOrganization = false,
+  ) {
+    const electronApi = api()
+    if (!electronApi) return null
+    const payerId = await electronApi.db.findOrCreatePayerByName(firstName, lastName, isOrganization)
+    await refresh()
+    return payerId
+  }
+
   return (
     <PayersContext.Provider
       value={{
@@ -132,6 +149,7 @@ export function PayersProvider({ children }: { children: React.ReactNode }) {
         deletePayer,
         deletePayerCascade,
         ensurePayerForClient,
+        findOrCreatePayerByName,
         refresh,
       }}
     >

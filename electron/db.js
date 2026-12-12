@@ -243,15 +243,32 @@ function createPayer(payer) {
 
 /** Retrouve le payeur portant exactement ce nom (insensible à la casse/espaces), sinon en crée un —
  * utilisé quand le trésorier tape un nom dans "Payeur lié" sur une transaction sans payeur
- * automatiquement détecté (ex. carte Stripe sans nom de facturation, stagiaire non-adhérent). */
-function findOrCreatePayerByName(firstName, lastName) {
-  const existing = getDb()
-    .prepare(
-      `SELECT id FROM payers WHERE lower(trim(first_name)) = lower(trim(@firstName)) AND lower(trim(last_name)) = lower(trim(@lastName)) AND deleted_at IS NULL`,
-    )
-    .get({ firstName, lastName })
+ * automatiquement détecté (ex. carte Stripe sans nom de facturation, stagiaire non-adhérent). Pour
+ * un organisme, le nom tient entier dans firstName (lastName ignoré) et la recherche ne doit pas se
+ * confondre avec une personne qui porterait le même mot comme prénom. */
+function findOrCreatePayerByName(firstName, lastName, isOrganization = false) {
+  const existing = isOrganization
+    ? getDb()
+        .prepare(
+          `SELECT id FROM payers WHERE is_organization = 1 AND lower(trim(first_name)) = lower(trim(@firstName)) AND deleted_at IS NULL`,
+        )
+        .get({ firstName })
+    : getDb()
+        .prepare(
+          `SELECT id FROM payers WHERE is_organization = 0 AND lower(trim(first_name)) = lower(trim(@firstName)) AND lower(trim(last_name)) = lower(trim(@lastName)) AND deleted_at IS NULL`,
+        )
+        .get({ firstName, lastName })
   if (existing) return existing.id
-  return createPayer({ firstName, lastName, email: "", phone: "", address: "", postalCode: "", city: "" })
+  return createPayer({
+    firstName,
+    lastName: isOrganization ? "" : lastName,
+    email: "",
+    phone: "",
+    address: "",
+    postalCode: "",
+    city: "",
+    isOrganization,
+  })
 }
 
 /** Numéro de document basé sur une date, ex. "202611211" pour le 1er document du 21/11/2026

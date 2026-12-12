@@ -253,7 +253,11 @@ declare global {
         deletePayer: (id: string) => Promise<void>
         deletePayerCascade: (id: string) => Promise<{ ok: true; deletedClients: number }>
         ensurePayerForClient: (clientId: string) => Promise<string | null>
-        findOrCreatePayerByName: (firstName: string, lastName: string) => Promise<string>
+        findOrCreatePayerByName: (
+          firstName: string,
+          lastName: string,
+          isOrganization?: boolean,
+        ) => Promise<string>
 
         analyzeExcelImport: () => Promise<
           | { ok: true; items: ImportPlanItem[] }

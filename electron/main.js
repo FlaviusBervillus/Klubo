@@ -120,8 +120,8 @@ ipcMain.handle("db:updatePayer", (_e, id, patch) => db.updatePayer(id, patch))
 ipcMain.handle("db:deletePayer", (_e, id) => db.deletePayer(id))
 ipcMain.handle("db:deletePayerCascade", (_e, id) => db.deletePayerCascade(id))
 ipcMain.handle("db:ensurePayerForClient", (_e, clientId) => db.ensurePayerForClient(clientId))
-ipcMain.handle("db:findOrCreatePayerByName", (_e, firstName, lastName) =>
-  db.findOrCreatePayerByName(firstName, lastName),
+ipcMain.handle("db:findOrCreatePayerByName", (_e, firstName, lastName, isOrganization) =>
+  db.findOrCreatePayerByName(firstName, lastName, !!isOrganization),
 )
 
 ipcMain.handle("clients:analyze-excel-import", async () => {

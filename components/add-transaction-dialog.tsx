@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -55,7 +56,6 @@ const emptyForm = {
   date: new Date().toISOString().slice(0, 10),
   category: "Cotisations" as Category,
   method: "especes" as PaymentMethod,
-  member: "",
 }
 
 function parseLocaleNumber(value: string): number | null {
@@ -81,10 +81,13 @@ export function AddTransactionDialog({
   const { t } = useTranslation()
   const { session } = useAuth()
   const { addTransaction, updateLinkedPayer, available } = useTransactionsStore()
-  const { payers } = usePayersStore()
+  const { payers, findOrCreatePayerByName } = usePayersStore()
   const [open, setOpen] = useState(false)
   const [type, setType] = useState<TransactionType>("entree")
   const [form, setForm] = useState(emptyForm)
+  const [payerIsOrganization, setPayerIsOrganization] = useState(false)
+  const [memberFirstName, setMemberFirstName] = useState("")
+  const [memberLastName, setMemberLastName] = useState("")
   const [linkedPayerId, setLinkedPayerId] = useState<string | null>(null)
   const [showSuggestions, setShowSuggestions] = useState(false)
 
@@ -92,19 +95,33 @@ export function AddTransactionDialog({
   // une nouvelle — voir lib/permissions.ts.
   if (!canCreateTransaction(session?.role)) return null
 
+  const memberName = payerIsOrganization
+    ? memberFirstName.trim()
+    : `${memberFirstName} ${memberLastName}`.trim()
+
   // Suggestions filtrées sur le nom déjà tapé — si rien ne correspond, la saisie libre reste
-  // acceptée telle quelle (voir handleSubmit, qui ne lie un payeur que si l'un d'eux a été choisi).
-  const query = form.member.trim().toLowerCase()
+  // acceptée telle quelle : un nouveau payeur (personne ou organisme) est alors créé à la
+  // validation, voir handleSubmit.
+  const query = memberName.toLowerCase()
   const suggestions = query
     ? payers
-        .filter((p) => `${p.firstName} ${p.lastName}`.toLowerCase().includes(query))
+        .filter((p) => `${p.firstName} ${p.lastName}`.trim().toLowerCase().includes(query))
         .slice(0, 6)
     : []
 
   function selectSuggestion(payer: (typeof payers)[number]) {
-    setForm((f) => ({ ...f, member: `${payer.firstName} ${payer.lastName}`.trim() }))
+    setPayerIsOrganization(payer.isOrganization)
+    setMemberFirstName(payer.firstName)
+    setMemberLastName(payer.isOrganization ? "" : payer.lastName)
     setLinkedPayerId(payer.id)
     setShowSuggestions(false)
+  }
+
+  function resetMember() {
+    setPayerIsOrganization(false)
+    setMemberFirstName("")
+    setMemberLastName("")
+    setLinkedPayerId(null)
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -121,18 +138,28 @@ export function AddTransactionDialog({
       date: new Date(form.date).toISOString(),
       category: form.category,
       method: form.method,
-      member: form.member || null,
+      member: memberName || null,
       type,
       status: "valide",
       quantity: parseLocaleNumber(form.quantity),
       unitPrice: parseLocaleNumber(form.unitPrice),
     })
-    if (linkedPayerId) {
-      await updateLinkedPayer(id, linkedPayerId)
+    // Un nom tapé mais non choisi dans les suggestions doit créer (ou retrouver) un vrai payeur,
+    // sinon la facturation ne pourrait jamais s'appuyer sur lui — voir findOrCreatePayerByName.
+    const payerId = linkedPayerId
+      ?? (memberName
+        ? await findOrCreatePayerByName(
+            memberFirstName.trim(),
+            memberLastName.trim(),
+            payerIsOrganization,
+          )
+        : null)
+    if (payerId) {
+      await updateLinkedPayer(id, payerId)
     }
     setForm(emptyForm)
     setType("entree")
-    setLinkedPayerId(null)
+    resetMember()
     setOpen(false)
     toast.success(t.transactions.savedTitle, {
       description: t.transactions.savedDescription,
@@ -300,21 +327,68 @@ export function AddTransactionDialog({
               </Field>
             </div>
 
-            <Field className="relative">
-              <FieldLabel htmlFor="tx-member">{t.transactions.linkedMemberOptionalLabel}</FieldLabel>
-              <Input
-                id="tx-member"
-                placeholder={t.transactions.memberPlaceholder}
-                autoComplete="off"
-                value={form.member}
-                onChange={(e) => {
-                  setForm((f) => ({ ...f, member: e.target.value }))
-                  setLinkedPayerId(null)
-                  setShowSuggestions(true)
-                }}
-                onFocus={() => setShowSuggestions(true)}
-                onBlur={() => setShowSuggestions(false)}
-              />
+            <div className="relative">
+              <FieldLabel>{t.transactions.linkedMemberOptionalLabel}</FieldLabel>
+              <Field orientation="horizontal" className="mt-1.5 mb-2">
+                <FieldLabel htmlFor="tx-payer-is-organization" className="text-xs font-normal text-muted-foreground">
+                  {t.payers.isOrganizationLabel}
+                </FieldLabel>
+                <Switch
+                  id="tx-payer-is-organization"
+                  checked={payerIsOrganization}
+                  onCheckedChange={(checked) => {
+                    setPayerIsOrganization(checked)
+                    if (checked) setMemberLastName("")
+                    setLinkedPayerId(null)
+                  }}
+                />
+              </Field>
+
+              {payerIsOrganization ? (
+                <Input
+                  id="tx-member-org"
+                  placeholder={t.payers.organizationNameLabel}
+                  autoComplete="off"
+                  value={memberFirstName}
+                  onChange={(e) => {
+                    setMemberFirstName(e.target.value)
+                    setLinkedPayerId(null)
+                    setShowSuggestions(true)
+                  }}
+                  onFocus={() => setShowSuggestions(true)}
+                  onBlur={() => setShowSuggestions(false)}
+                />
+              ) : (
+                <div className="grid grid-cols-2 gap-4">
+                  <Input
+                    id="tx-member-first"
+                    placeholder={t.clients.colFirstName}
+                    autoComplete="off"
+                    value={memberFirstName}
+                    onChange={(e) => {
+                      setMemberFirstName(e.target.value)
+                      setLinkedPayerId(null)
+                      setShowSuggestions(true)
+                    }}
+                    onFocus={() => setShowSuggestions(true)}
+                    onBlur={() => setShowSuggestions(false)}
+                  />
+                  <Input
+                    id="tx-member-last"
+                    placeholder={t.clients.colLastName}
+                    autoComplete="off"
+                    value={memberLastName}
+                    onChange={(e) => {
+                      setMemberLastName(e.target.value)
+                      setLinkedPayerId(null)
+                      setShowSuggestions(true)
+                    }}
+                    onFocus={() => setShowSuggestions(true)}
+                    onBlur={() => setShowSuggestions(false)}
+                  />
+                </div>
+              )}
+
               {showSuggestions && suggestions.length > 0 ? (
                 <div className="absolute top-full z-10 mt-1 w-full overflow-hidden rounded-md border bg-popover shadow-md">
                   {suggestions.map((p) => (
@@ -335,7 +409,7 @@ export function AddTransactionDialog({
               <FieldDescription>
                 {t.transactions.linkedMemberHint}
               </FieldDescription>
-            </Field>
+            </div>
           </FieldGroup>
 
           <DialogFooter>
