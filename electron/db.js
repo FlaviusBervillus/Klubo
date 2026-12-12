@@ -69,6 +69,24 @@ function bumpAndRecord(database, table, pkColumn, pkValue, rowId) {
   recordChange(database, table, rowId ?? pkValue, "upsert", row, row?.sync_version)
 }
 
+/** Équivalent de bumpAndRecord pour client_seasons, dont la clé est composite (client_id,
+ * season_id) : bumpAndRecord ne filtre que sur une colonne, donc pour un adhérent inscrit à
+ * plusieurs saisons il relisait (et envoyait au NAS sous ce row_id) la ligne d'une AUTRE saison —
+ * le serveur, qui applique le payload tel quel, n'enregistrait alors jamais la bonne inscription. */
+function bumpAndRecordClientSeason(database, clientId, seasonId) {
+  const params = { clientId, seasonId }
+  database
+    .prepare(
+      `UPDATE client_seasons SET sync_version = sync_version + 1, updated_at = datetime('now')
+       WHERE client_id = @clientId AND season_id = @seasonId`,
+    )
+    .run(params)
+  const row = database
+    .prepare("SELECT * FROM client_seasons WHERE client_id = @clientId AND season_id = @seasonId")
+    .get(params)
+  recordChange(database, "client_seasons", `${clientId}:${seasonId}`, "upsert", row, row?.sync_version)
+}
+
 /** Suppression douce (tombstone) : jamais de vrai DELETE sur une table synchronisée, pour que la
  * suppression puisse se propager au NAS et aux autres postes au lieu d'être invisible pour eux.
  * Idempotent (AND deleted_at IS NULL) : supprimer deux fois une ligne déjà supprimée ne journalise
@@ -545,7 +563,7 @@ function applyDetectedCourseType({ stripeCustomerId, email, firstName, lastName,
         "UPDATE client_seasons SET status = @status WHERE client_id = @id AND season_id = @activeSeasonId",
       )
       .run({ status: courseType, id: row.id, activeSeasonId })
-    bumpAndRecord(database, "client_seasons", "client_id", row.id, `${row.id}:${activeSeasonId}`)
+    bumpAndRecordClientSeason(database, row.id, activeSeasonId)
   }
 }
 
@@ -657,7 +675,7 @@ function mergeClients(keepId, dropId) {
 
   bumpAndRecord(database, "clients", "id", keepId)
   for (const seasonId of touchedSeasons) {
-    bumpAndRecord(database, "client_seasons", "client_id", keepId, `${keepId}:${seasonId}`)
+    bumpAndRecordClientSeason(database, keepId, seasonId)
   }
   for (const txId of touchedTx) bumpAndRecord(database, "transactions", "id", txId)
   deleteClient(dropId)
@@ -1060,13 +1078,23 @@ function setClientSeason(clientId, seasonId, { status, paid }) {
        ON CONFLICT(client_id, season_id) DO UPDATE SET status = excluded.status, paid = excluded.paid, deleted_at = NULL`,
     )
     .run({ clientId, seasonId, status, paid: paid ? 1 : 0 })
-  bumpAndRecord(database, "client_seasons", "client_id", clientId, `${clientId}:${seasonId}`)
+  bumpAndRecordClientSeason(database, clientId, seasonId)
 }
 
 /** Désinscrit un client d'une saison (la fiche client elle-même n'est jamais supprimée). */
 function deleteClientSeason(clientId, seasonId) {
   const database = getDb()
-  softDelete(database, "client_seasons", "client_id", clientId, `${clientId}:${seasonId}`)
+  // Filtre sur la clé composite complète : softDelete ne filtre que sur une colonne, ce qui
+  // désinscrivait l'adhérent de TOUTES ses saisons au lieu de la seule saison demandée.
+  const result = database
+    .prepare(
+      `UPDATE client_seasons SET deleted_at = datetime('now'), sync_version = sync_version + 1, updated_at = datetime('now')
+       WHERE client_id = @clientId AND season_id = @seasonId AND deleted_at IS NULL`,
+    )
+    .run({ clientId, seasonId })
+  if (result.changes > 0) {
+    recordChange(database, "client_seasons", `${clientId}:${seasonId}`, "delete", null, null)
+  }
 }
 
 /** Vide l'effectif d'une saison (tous les clients désinscrits) sans supprimer la saison elle-même. */
