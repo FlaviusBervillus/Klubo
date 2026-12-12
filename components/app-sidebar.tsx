@@ -9,7 +9,6 @@ import {
   UserCogIcon,
   FileBarChartIcon,
   SettingsIcon,
-  SwordIcon,
   LogOutIcon,
   PackageIcon,
   GraduationCapIcon,
@@ -85,7 +84,8 @@ export function AppSidebar() {
                 className="size-full object-cover"
               />
             ) : (
-              <SwordIcon className="size-5" />
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src="/klubo-icon.svg" alt="Klubo" className="size-full" />
             )}
           </div>
           <div className="flex flex-col leading-tight">

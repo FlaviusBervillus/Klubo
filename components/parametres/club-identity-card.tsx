@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ImageUpIcon, StampIcon, SwordIcon, XIcon } from "lucide-react"
+import { ImageUpIcon, StampIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -178,7 +178,8 @@ export function ClubIdentityCard({ canEdit }: { canEdit: boolean }) {
                   className="size-full object-cover"
                 />
               ) : (
-                <SwordIcon className="size-8 text-muted-foreground" />
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src="/klubo-icon.svg" alt="Klubo" className="size-full" />
               )}
             </div>
             <input

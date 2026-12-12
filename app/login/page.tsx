@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { MonitorXIcon, SwordIcon } from "lucide-react"
+import { MonitorXIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -60,7 +60,8 @@ export default function LoginPage() {
               className="size-full object-cover"
             />
           ) : (
-            <SwordIcon className="size-6" />
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src="/klubo-icon.svg" alt="Klubo" className="size-full" />
           )}
         </div>
         <span className="text-sm font-medium text-muted-foreground">
